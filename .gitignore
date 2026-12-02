@@ -28,3 +28,6 @@ Thumbs.db
 
 # Python virtual environment
 .venv/
+
+# Local Docker practice files
+bind-mount-demo/
