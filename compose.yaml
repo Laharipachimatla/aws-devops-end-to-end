@@ -1,0 +1,56 @@
+
+name: aws-devops-project
+
+services:
+
+  web:
+    build:
+      context: ./application
+      dockerfile: Dockerfile
+
+    image: aws-devops-app:1.1
+
+    ports:
+      - "127.0.0.1:8080:5000"
+
+    environment:
+      APP_ENV: development
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    networks:
+      - app-network
+
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+
+    command: ["redis-server", "--appendonly", "yes"]
+
+    volumes:
+      - redis-data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+    networks:
+      - app-network
+
+    restart: unless-stopped
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+    driver: local
