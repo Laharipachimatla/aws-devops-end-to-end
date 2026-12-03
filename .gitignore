@@ -31,3 +31,6 @@ Thumbs.db
 
 # Local Docker practice files
 bind-mount-demo/
+# Python automated testing
+.pytest_cache/
+application/reports/
