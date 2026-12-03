@@ -84,3 +84,5 @@ No additional spending is permitted.
 
 
 
+
+Day 5 - Jenkins Poll SCM automatic build triggering.
