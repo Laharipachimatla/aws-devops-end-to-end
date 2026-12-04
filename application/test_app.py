@@ -1,7 +1,5 @@
-
 import pytest
 import redis
-
 from unittest.mock import patch
 from app import app
 
@@ -30,7 +28,6 @@ def test_health_endpoint(client):
 
 def test_application_info(client):
     response = client.get("/api/info")
-
     data = response.get_json()
 
     assert response.status_code == 200
@@ -49,6 +46,7 @@ def test_application_environment(client, monkeypatch):
 
 def test_visitor_counter(client):
     with patch("app.redis_client.incr", return_value=10) as mock_incr:
+
         response = client.get("/api/visits")
 
         assert response.status_code == 200
@@ -60,7 +58,9 @@ def test_visitor_counter(client):
 def test_redis_failure(client):
     with patch(
         "app.redis_client.incr",
-        side_effect=redis.exceptions.ConnectionError("Redis unavailable")
+        side_effect=redis.exceptions.ConnectionError(
+            "Redis unavailable"
+        )
     ):
         response = client.get("/api/visits")
 
