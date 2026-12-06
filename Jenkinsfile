@@ -13,6 +13,8 @@ pipeline {
     environment {
         APP_NAME = 'aws-devops-app'
         APP_ENV = 'development'
+        REGISTRY_URL = 'localhost:5001'
+        DEPLOY_ENV = 'staging'
     }
 
     stages {
