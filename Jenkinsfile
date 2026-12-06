@@ -5,6 +5,7 @@ pipeline {
         timestamps()
         disableConcurrentBuilds()
         skipDefaultCheckout(true)
+        skipStagesAfterUnstable()
         timeout(time: 30, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '10'))
     }
@@ -43,7 +44,6 @@ pipeline {
                         }
 
                         sh 'git log -1 --oneline'
-
                         echo "Image: ${env.IMAGE_NAME}"
                     }
                 }
@@ -69,6 +69,7 @@ pipeline {
                             test -f application/requirements-dev.txt
                             test -f application/test_app.py
                             test -f application/Dockerfile
+                            test -f application/.dockerignore
                             test -f compose.yaml
 
                             echo "Project validation successful"
@@ -110,7 +111,7 @@ pipeline {
 
                 stage('Quality Gate') {
                     steps {
-                        echo 'All required tests passed'
+                        echo 'All required unit tests passed'
                         echo 'Application approved for Docker build'
                     }
                 }
@@ -118,8 +119,7 @@ pipeline {
                 stage('Stash Application Source') {
                     steps {
                         stash name: 'application-source',
-                            includes: 'application/**,compose.yaml',
-                            excludes: 'application/.venv/**,application/reports/**,application/**/__pycache__/**,application/.pytest_cache/**'
+                            includes: 'application/app.py,application/requirements.txt,application/Dockerfile,application/.dockerignore,compose.yaml'
                     }
                 }
             }
