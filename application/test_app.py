@@ -1,4 +1,4 @@
-import pytest
+﻿import pytest
 import redis
 from unittest.mock import patch
 from app import app
@@ -23,7 +23,7 @@ def test_health_endpoint(client):
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.get_json()["status"] == "unhealthy"
+    assert response.get_json()["status"] == "healthy"
 
 
 def test_application_info(client):
