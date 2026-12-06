@@ -1,3 +1,4 @@
+
 pipeline {
     agent none
 
@@ -43,6 +44,9 @@ pipeline {
 
                             env.IMAGE_NAME =
                                 "${env.APP_NAME}:${env.IMAGE_TAG}"
+
+                            env.REGISTRY_IMAGE =
+                                "${env.REGISTRY_URL}/${env.IMAGE_NAME}"
                         }
 
                         sh 'git log -1 --oneline'
@@ -84,9 +88,7 @@ pipeline {
                         dir('application') {
                             sh '''
                                 python3 -m venv .venv
-
-                                .venv/bin/python -m pip install \
-                                    -r requirements-dev.txt
+                                .venv/bin/python -m pip install -r requirements-dev.txt
                             '''
                         }
                     }
@@ -97,9 +99,7 @@ pipeline {
                         dir('application') {
                             sh '''
                                 mkdir -p reports
-
-                                .venv/bin/python -m pytest test_app.py \
-                                    -v --junitxml=reports/test-results.xml
+                                .venv/bin/python -m pytest test_app.py -v --junitxml=reports/test-results.xml
                             '''
                         }
                     }
@@ -139,7 +139,6 @@ pipeline {
                     steps {
                         deleteDir()
                         unstash 'application-source'
-
                         bat 'dir application'
                     }
                 }
@@ -152,19 +151,14 @@ pipeline {
 
                 stage('Build Docker Image') {
                     steps {
-                        bat '''
-                            docker build -t %IMAGE_NAME% application
-                        '''
+                        bat 'docker build -t %IMAGE_NAME% application'
                     }
                 }
 
                 stage('Verify Docker Image') {
                     steps {
-                        bat '''
-                            docker image inspect %IMAGE_NAME% --format "{{.Id}}"
-
-                            docker images %APP_NAME%
-                        '''
+                        bat 'docker image inspect %IMAGE_NAME% --format "{{.Id}}"'
+                        bat 'docker images %APP_NAME%'
                     }
                 }
 
@@ -175,9 +169,7 @@ pipeline {
                                 "aws-devops-smoke-${env.BUILD_NUMBER}"
                         }
 
-                        bat '''
-                            docker run -d --name %TEST_CONTAINER% -e APP_ENV=testing %IMAGE_NAME%
-                        '''
+                        bat 'docker run -d --name %TEST_CONTAINER% -e APP_ENV=testing %IMAGE_NAME%'
 
                         timeout(time: 2, unit: 'MINUTES') {
                             waitUntil {
@@ -217,18 +209,104 @@ pipeline {
                         }
                     }
                 }
+
+                stage('Push Image to Registry') {
+                    steps {
+                        bat 'curl.exe --fail --silent --show-error http://localhost:5001/v2/'
+
+                        bat 'docker tag %IMAGE_NAME% %REGISTRY_IMAGE%'
+
+                        bat 'docker push %REGISTRY_IMAGE%'
+
+                        echo "Image pushed: ${env.REGISTRY_IMAGE}"
+                    }
+                }
+
+                stage('Deploy to Staging') {
+                    steps {
+                        withEnv([
+                            "APP_IMAGE=${env.REGISTRY_IMAGE}",
+                            "APP_ENV=${env.DEPLOY_ENV}"
+                        ]) {
+
+                            bat 'docker compose config --quiet'
+
+                            bat 'docker pull %APP_IMAGE%'
+
+                            bat 'docker compose -p aws-devops-project up -d --no-build --wait --wait-timeout 120'
+
+                            bat 'docker compose -p aws-devops-project ps'
+                        }
+                    }
+                }
+
+                stage('Post Deployment Verification') {
+                    steps {
+                        powershell '''
+                            $ErrorActionPreference = "Stop"
+
+                            $containerId = docker compose -p aws-devops-project ps -q web
+
+                            if ($LASTEXITCODE -ne 0 -or -not $containerId) {
+                                throw "Web container not found"
+                            }
+
+                            $actualImage = docker inspect --format '{{.Config.Image}}' $containerId
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Docker inspection failed"
+                            }
+
+                            if ($actualImage -ne $env:REGISTRY_IMAGE) {
+                                throw "Incorrect Docker image deployed"
+                            }
+
+                            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8080/health" -TimeoutSec 10
+
+                            if ($health.status -ne "healthy") {
+                                throw "Application health check failed"
+                            }
+
+                            $info = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/info" -TimeoutSec 10
+
+                            if ($info.environment -ne $env:DEPLOY_ENV) {
+                                throw "Incorrect deployment environment"
+                            }
+
+                            $visits = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/visits" -TimeoutSec 10
+
+                            if ($null -eq $visits.visitors) {
+                                throw "Redis visitor counter validation failed"
+                            }
+
+                            Write-Host "Deployed image: $actualImage"
+
+                            $health | ConvertTo-Json
+                            $info | ConvertTo-Json
+                            $visits | ConvertTo-Json
+
+                            Write-Host "Deployment verification successful"
+                        '''
+                    }
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'CI and Docker build completed successfully'
+            echo 'End-to-end CI/CD pipeline completed successfully'
             echo "Docker Image: ${env.IMAGE_NAME}"
+            echo "Deployed Image: ${env.REGISTRY_IMAGE}"
+            echo "Environment: ${env.DEPLOY_ENV}"
         }
 
         failure {
             echo 'Pipeline failed. Review console output.'
+        }
+
+        aborted {
+            echo 'Pipeline aborted. Check agent connectivity and timeouts.'
         }
 
         always {
